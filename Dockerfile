@@ -2,24 +2,23 @@ FROM oven/bun:1-alpine AS base
 WORKDIR /app
 
 FROM base AS install
-RUN mkdir -p /temp/dev
-COPY package.json bun.lock /temp/dev/
-RUN cd /temp/dev && bun install --frozen-lockfile
-
-RUN mkdir -p /temp/prod
-COPY package.json bun.lock /temp/prod/
-RUN cd /temp/prod && bun install --frozen-lockfile --production
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile
 
 FROM base AS prerelease
-COPY --from=install /temp/dev/node_modules node_modules
+COPY --from=install /app/node_modules node_modules
 COPY . .
-
 ENV NODE_ENV=production
 RUN bun run build
 
-FROM nginx:alpine AS release
-COPY --from=prerelease /app/dist /usr/share/nginx/html
+FROM base AS prod-deps
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile --production
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+FROM node:alpine AS release
+WORKDIR /app
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=80
+COPY --from=prod-deps /app/node_modules node_modules
+COPY --from=prerelease /app/dist dist
 EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["node", "dist/server/entry.mjs"]
