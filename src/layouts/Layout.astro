@@ -1,28 +1,20 @@
 ---
 import '@fontsource-variable/geist/wght.css'
-import '@fontsource-variable/geist-mono/wght.css'
-
 import '@/styles/global.css'
-
-import ThemeSwitcher from '@/components/ThemeSwitcher.astro'
 
 interface Props {
   title?: string
-  description?: string
 }
 
-const {
-  title = 'Antonio J. Rodríguez - Web Developer',
-  description = 'Personal web page of Antonio Jesús Rodríguez, full stack javascript developer.',
-} = Astro.props
+const { title = 'anjero.dev' } = Astro.props
 ---
 
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="description" content={description} />
-    <meta name="viewport" content="width=device-width" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#06070a" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{title}</title>
     <script
@@ -31,10 +23,7 @@ const {
       data-site-id="1"
       defer></script>
   </head>
-  <body
-    class="bg-background text-foreground selection:bg-accent/20 selection:text-accent antialiased"
-  >
-    <ThemeSwitcher />
+  <body class="font-sans antialiased">
     <slot />
   </body>
 </html>

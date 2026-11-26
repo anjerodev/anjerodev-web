@@ -1,0 +1,255 @@
+---
+import type { Activity } from '@/lib/github'
+
+interface Props {
+  text: string
+  activity?: Activity
+  timeZone?: string
+}
+
+const { text, activity, timeZone } = Astro.props
+
+const time = timeZone
+  ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone }).format(new Date())
+  : null
+---
+
+
+<main class="stage" data-stage data-weeks={JSON.stringify(activity?.weeks ?? [])} data-zone={timeZone}>
+  <div class="pool"></div>
+  <h1 class="name unlit">{text}</h1>
+  <div class="lit" aria-hidden="true">
+    <canvas class="days"></canvas>
+    <span class="name">{text}</span>
+    {time && <span class="find tl tabular" data-clock>{time}</span>}
+    {activity?.language && <span class="find bl">{activity.language}</span>}
+    {
+      activity && activity.streak > 0 && (
+        <span class="find br">
+          {activity.streak} {activity.streak === 1 ? 'day' : 'days'} in a row
+        </span>
+      )
+    }
+  </div>
+</main>
+
+<style>
+  .stage {
+    --x: 50%;
+    --y: 14%;
+    --r: 36vmin;
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    touch-action: none;
+    cursor: none;
+  }
+
+  .name {
+    margin: 0;
+    font-size: clamp(2.75rem, 12vw, 6rem);
+    font-weight: 620;
+    letter-spacing: -0.035em;
+    line-height: 1;
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .unlit {
+    grid-area: 1 / 1;
+    color: transparent;
+  }
+
+  .lit {
+    grid-area: 1 / 1;
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    color: var(--color-lit);
+    mask-image: radial-gradient(
+      circle var(--r) at var(--x) var(--y),
+      #000 0%,
+      hsl(0 0% 0% / 0.55) 42%,
+      transparent 100%
+    );
+  }
+
+  .find {
+    position: absolute;
+    font-size: 1rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tl {
+    top: 1.75rem;
+    left: 1.75rem;
+  }
+
+  .bl {
+    bottom: 1.75rem;
+    left: 1.75rem;
+  }
+
+  .br {
+    right: 1.75rem;
+    bottom: 1.75rem;
+  }
+
+  .days {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .pool {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(
+      circle calc(var(--r) * 2.2) at var(--x) var(--y),
+      hsl(38 90% 62% / 0.1),
+      transparent 70%
+    );
+  }
+</style>
+
+<script>
+  const stage = document.querySelector<HTMLElement>('[data-stage]')
+  if (stage) {
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const root = stage.style
+    const view = { w: innerWidth, h: innerHeight }
+
+    // The familiar year grid: a column per week, a row per weekday, brighter with more activity.
+    const canvas = stage.querySelector<HTMLCanvasElement>('.days')
+    const weeks: number[][] = JSON.parse(stage.dataset.weeks || '[]')
+    const peak = Math.max(1, ...weeks.flat())
+    const levelOf = (n: number) => (n <= 0 ? 0 : Math.min(4, Math.ceil((n / peak) * 4)))
+    const shades = [
+      'hsl(42 88% 90% / 0.1)',
+      'hsl(40 80% 62% / 0.38)',
+      'hsl(40 85% 62% / 0.6)',
+      'hsl(40 90% 66% / 0.82)',
+      'hsl(42 95% 78%)',
+    ]
+    const drawDays = () => {
+      if (!canvas || !weeks.length) return
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      const dpr = devicePixelRatio || 1
+      canvas.width = view.w * dpr
+      canvas.height = view.h * dpr
+      ctx.scale(dpr, dpr)
+
+      const cell = Math.min((view.w * 0.88) / (weeks.length * 1.25), 12)
+      const gap = cell * 0.25
+      const width = weeks.length * cell + (weeks.length - 1) * gap
+      const left = (view.w - width) / 2
+      const top = view.h / 2 + 130
+      const r = Math.max(cell * 0.2, 1)
+
+      weeks.forEach((week, w) =>
+        week.forEach((count, d) => {
+          if (count < 0) return
+          ctx.fillStyle = shades[levelOf(count)]
+          ctx.beginPath()
+          ctx.roundRect(left + w * (cell + gap), top + d * (cell + gap), cell, cell, r)
+          ctx.fill()
+        }),
+      )
+    }
+    drawDays()
+    const radius = () => Math.min(Math.max(Math.min(view.w, view.h) * 0.36, 150), 340)
+
+    const state = { x: view.w / 2, y: view.h * 0.14, r: radius() }
+    const target = { x: state.x, y: state.y }
+    let idleSince = performance.now()
+    let touched = false
+    let last = performance.now()
+
+    const paint = () => {
+      root.setProperty('--x', `${state.x.toFixed(1)}px`)
+      root.setProperty('--y', `${state.y.toFixed(1)}px`)
+      root.setProperty('--r', `${state.r.toFixed(1)}px`)
+    }
+
+    addEventListener('resize', () => {
+      view.w = innerWidth
+      view.h = innerHeight
+      drawDays()
+    })
+
+    addEventListener('pointermove', (e) => {
+      target.x = e.clientX
+      target.y = e.clientY
+      idleSince = performance.now()
+      touched = e.pointerType !== 'mouse'
+      if (reduced) {
+        state.x = e.clientX
+        state.y = e.clientY
+        paint()
+      }
+    })
+    addEventListener('pointerdown', (e) => {
+      target.x = e.clientX
+      target.y = e.clientY
+      idleSince = performance.now()
+      if (reduced) {
+        state.x = e.clientX
+        state.y = e.clientY
+        paint()
+      }
+    })
+
+    const clock = stage.querySelector<HTMLElement>('[data-clock]')
+    if (clock && stage.dataset.zone) {
+      const fmt = new Intl.DateTimeFormat('en-GB', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+        timeZone: stage.dataset.zone,
+      })
+      setInterval(() => (clock.textContent = fmt.format(new Date())), 15000)
+    }
+
+    if (reduced) {
+      paint()
+    } else {
+      const born = performance.now()
+      const tick = (now: number) => {
+        const dt = Math.min((now - last) / 1000, 0.05)
+        last = now
+
+        // Drift across the name until someone takes the light.
+        const idle = now - idleSince > (touched ? 4000 : 3000)
+        if (idle) {
+          const t = now / 1000
+          target.x = view.w / 2 + Math.sin(t * 0.37) * Math.min(view.w * 0.32, 340)
+          target.y = view.h / 2 + Math.sin(t * 0.53 + 1.2) * view.h * 0.12
+        }
+
+        const follow = 1 - Math.exp(-dt * (idle ? 1.6 : 11))
+        state.x += (target.x - state.x) * follow
+        state.y += (target.y - state.y) * follow
+
+        // The light comes on once, fast then settling.
+        const k = Math.min((now - born) / 1400, 1)
+        state.r = radius() * (1 - Math.pow(1 - k, 4))
+
+        paint()
+        requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    }
+  }
+</script>
